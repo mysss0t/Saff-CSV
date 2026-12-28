@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>صَفّ | فحص ملفات CSV</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7f6;color:#123b39;font:16px/1.7 Tahoma,Arial,sans-serif}main{max-width:840px;margin:auto;padding:24px 16px}header,nav{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header{margin-bottom:32px}strong{font-size:25px}small{color:#476662}section{border-radius:20px;background:white;padding:clamp(16px,4vw,32px);margin:15px 0;border:1px solid #dae6e2}section:first-of-type{background:#103e3c;color:white}h1,h2,p{margin:0 0 12px}h1{font-size:clamp(25px,5vw,36px)}h2{font-size:20px}p{color:#c8e2dd}button{border:0;background:#a0efc4;color:#103e3c;font:inherit;font-weight:bold;border-radius:10px;padding:10px 16px;cursor:pointer}button+button{background:transparent;color:white;border:1px solid #749995}nav{justify-content:start;margin:20px 0}textarea{width:100%;border:0;border-radius:10px;padding:12px;font-size:16px;margin:10px 0}summary{cursor:pointer}article{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:16px 0}div{background:#edf6f2;padding:10px;text-align:center;border-radius:12px;font-size:14px}b{display:block;font-size:26px}table{width:100%;border-collapse:collapse;text-align:right}td,th{padding:9px 4px;border-bottom:1px solid #dde8e4;overflow-wrap:anywhere}output{color:#a63019}#save{margin-top:20px}button:disabled{opacity:.5}footer{text-align:center}
+</style>
+<main>
+<header><strong>▦ صَفّ</strong><small>معالجة محلية على جهازك</small></header>
+<section>
+<h1>افحص بياناتك قبل التحليل</h1>
+<p>اكتشف الخانات الفارغة والصفوف المكررة، ثم نزّل نسخة بلا تكرار.</p>
+<input hidden type="file" accept=".csv,.tsv,.txt,text/csv" id="file">
+<nav><button id="choose">اختر ملف CSV</button><button id="demo">جرّب مثالًا</button></nav>
+<details><summary>أو الصق البيانات هنا</summary>
+<textarea rows="5" dir="auto" aria-label="بيانات CSV" placeholder="المدينة,العدد"></textarea>
+<button id="paste">افحص النص</button></details>
+</section>
+<output role="alert"></output>
+<section id="report" hidden aria-live="polite">
+<h2></h2>
+<article><div><b></b>صفوف البيانات</div><div><b></b>خانات فارغة</div><div><b></b>صفوف مكررة</div></article>
+<table><thead><tr><th>العمود</th><th>الفارغ</th><th>نسبته</th></tr></thead><tbody></tbody></table>
+<p style="color:#476662;margin-top:16px" id="info"></p>
+<button id="save">تنزيل نسخة بلا تكرار</button>
+</section>
+<footer><small>UTF-8 · حتى ٢ ميغابايت · الصف الأول لأسماء الأعمدة</small></footer>
+</main>
+<script>
+'use strict';
+const el=s=>document.querySelector(s);
+const example='المدينة,المنتج,الكمية\nجازان,قلم,5\nأبها,دفتر,\nجازان,قلم,5\nالرياض,,3';
+function parse(text){
+ text=text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n');
+ const head=text.split('\n',1)[0].replace(/"[^"]*"/g,'');
+ const sep=[',',';','\t','،'].sort((a,b)=>head.split(b).length-head.split(a).length)[0];
+ let rows=[], row=[], field='', quoted=false, closed=false, cells=0;
+ for(let i=0;i<=text.length;i++){
+  const ch=text[i]??'\n';
+  if(quoted){
+   if(ch!=='"')field+=ch;
+   else if(text[i+1]==='"'){field+='"';i++}
+   else{quoted=false;closed=true}
+  }else if(ch===sep||ch==='\n'){
+   if(++cells>150000)throw Error('الملف كبير. قسّمه إلى أجزاء أصغر.');
+   if(ch==='\n'&&!row.length&&!field&&!closed)continue;
+   row.push(field);field='';closed=false;
+   if(ch==='\n'){
+    if(row.length>200)throw Error('الحد الأقصى 200 عمود.');
+    if(rows.length&&row.length!==rows[0].length)throw Error('عدد الأعمدة مختلف في السجل رقم '+(rows.length+1));
+    rows.push(row);row=[];
+   }
+  }else if(ch==='"'&&!field&&!closed)quoted=true;
+  else if(closed||ch==='"')throw Error('راجع علامات الاقتباس في السجل رقم '+(rows.length+1));
+  else field+=ch;
+ }
+ if(quoted)throw Error('يوجد اقتباس غير مغلق.');
+ if(rows.length<2)throw Error('أضف أسماء الأعمدة وصف بيانات واحدًا على الأقل.');
+ return rows;
+}
+function analyze([headers,...rows]){
+ const unique=new Map(), missing=headers.map(()=>0);
+ for(const row of rows){
+  row.forEach((v,i)=>{if(!v.trim())missing[i]++});
+  unique.set(JSON.stringify(row),row);
+ }
+ return {headers,missing,total:rows.length,duplicates:rows.length-unique.size,clean:[headers,...unique.values()]};
+}
+function csv(rows){
+ return '\uFEFF'+rows.map(row=>row.map(v=>{
+ if(/^\s*[=+@\-]/.test(v)&&!/^[-+]\d+(\.\d+)?$/.test(v))v="'"+v;
+ return '"'+v.replaceAll('"','""')+'"';
+ }).join(',')).join('\r\n');
+}
+let version=0;
+async function run(source,label){
+ const id=++version;
+ el('#report').hidden=true;el('output').textContent='';
+ try{
+ if((typeof source==='string'?new Blob([source]):source).size>2097152)throw Error('اختر ملفًا أصغر من ٢ ميغابايت.');
+ const text=typeof source==='string'?source:await source.text();
+ if(id!==version)return;
+ if(text.includes('\uFFFD')||text.includes('\0'))throw Error('احفظ الملف بصيغة CSV UTF-8.');
+ const r=analyze(parse(text));
+ el('h2').textContent=label;
+ const counts=[r.total,r.missing.reduce((a,b)=>a+b,0),r.duplicates];
+ document.querySelectorAll('b').forEach((b,i)=>b.textContent=counts[i]);
+ el('tbody').replaceChildren();
+ r.headers.forEach((h,i)=>{
+ const tr=el('tbody').insertRow();
+ for(const val of [h||'عمود '+(i+1),r.missing[i],(100*r.missing[i]/r.total).toFixed(1)+'%'])tr.insertCell().textContent=val;
+ });
+ el('#info').textContent='بعد حذف التكرار يبقى '+(r.total-r.duplicates)+' صفًا. نحتفظ بأول نسخة من كل صف مطابق ونترك الخانات الفارغة كما هي. نضيف علامة اقتباس مفردة قبل النصوص التي تشبه الصيغ.';
+ el('#save').onclick=()=>{
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([csv(r.clean)],{type:'text/csv;charset=utf-8'}));
+ a.download='clean.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+ };
+ el('#report').hidden=false;
+ }catch(e){if(id===version)el('output').textContent=e.message}
+}
+el('#choose').onclick=()=>el('#file').click();
+el('#file').onchange=e=>{const f=e.target.files[0];if(f)run(f,f.name);e.target.value=''};
+el('#demo').onclick=()=>run(example,'تقرير المثال');
+el('#paste').onclick=()=>run(el('textarea').value,'تقرير النص');
+</script></html>
