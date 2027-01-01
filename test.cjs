@@ -11,3 +11,5 @@ assert.throws(()=>parse('a,b\n1'));
 assert.throws(()=>parse('a,b\n"1,2'));
 assert.deepEqual(parse('س،ص\n١،٢')[1],['١','٢']);
 console.log('Passed');
+assert.deepEqual(r.issues.map(i=>i[0]),['3','4','5']);
+assert.equal(r.issues[1][2],'يطابق السجل 2');
