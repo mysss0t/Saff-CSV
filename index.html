@@ -24,6 +24,10 @@ meter{display:block;width:100%;max-width:160px;accent-color:#b96b00}
 #preview td{max-width:220px}
 h3{margin-bottom:6px}
 @media(max-width:480px){button{width:100%}main{padding:16px 12px}header{margin-bottom:18px}}
+select{font:inherit;padding:8px;border:1px solid #b5cecb;border-radius:8px;max-width:100%;width:100%;color:#153f42;background:white}
+#picker{margin:16px 0}
+#reset{color:#285052;background:#e0eceb}
+h2{unicode-bidi:plaintext}
 </style>
 <main>
 <header><strong>▦ صَفّ</strong><small>معالجة محلية على جهازك</small></header>
@@ -31,11 +35,12 @@ h3{margin-bottom:6px}
 <h1>افحص بياناتك قبل التحليل</h1>
 <p>اكتشف الخانات الفارغة والصفوف المكررة، ثم نزّل نسخة بلا تكرار.</p>
 <input hidden type="file" accept=".csv,.tsv,.txt,.xlsx,text/csv" id="file">
-<nav><button id="choose">اختر CSV أو Excel</button><button id="demo">جرّب مثالًا</button></nav><p class="hint">Excel (.xlsx) · أول ورقة فقط · تُقرأ القيم الخام دون تنسيق التواريخ والأرقام</p>
+<nav><button id="choose">اختر CSV أو Excel</button><button id="demo">جرّب مثالًا</button></nav><p class="hint">Excel (.xlsx) · اختر ورقة بعد فتح الملف · تُقرأ القيم الخام دون تنسيق التواريخ والأرقام</p>
 <details><summary>أو الصق البيانات هنا</summary>
 <textarea rows="5" dir="auto" aria-label="بيانات CSV" placeholder="المدينة,العدد"></textarea>
 <button id="paste">افحص النص</button></details>
 </section>
+<aside id="picker" hidden><label for="sheet">ورقة العمل</label><select id="sheet"></select></aside>
 <output role="alert"></output>
 <section id="report" hidden aria-live="polite">
 <h2></h2>
@@ -49,6 +54,7 @@ h3{margin-bottom:6px}
 </div>
 <nav><button id="save">تنزيل نسخة بلا تكرار CSV</button><button id="issues">تنزيل تقرير المشكلات CSV</button></nav>
 </section>
+<button id="reset" hidden>مسح البيانات والبدء من جديد</button>
 <footer><small>UTF-8 · حتى ٢ ميغابايت · الصف الأول لأسماء الأعمدة</small></footer>
 </main>
 <script src="excel.js"></script>
@@ -111,14 +117,44 @@ function csv(rows){
  }).join(',')).join('\r\n');
 }
 let version=0;
-async function run(source,label){
+function clearResults(){
+ el('#report').hidden=true;
+ el('output').textContent='';
+ el('#save').onclick=el('#issues').onclick=null;
+ for(const node of document.querySelectorAll('tbody,h2,b,#info'))node.replaceChildren();
+}
+function clearPicker(){
+ el('#sheet').onchange=null;
+ el('#sheet').replaceChildren();
+ el('#picker').hidden=true;
+}
+el('#reset').onclick=()=>{
+ version++;
+ clearResults();
+ clearPicker();
+ el('textarea').value='';
+ el('details').open=false;
+ el('#reset').hidden=true;
+ el('#choose').focus();
+};
+async function run(source,label,index=0){
  const id=++version;
- el('#report').hidden=true;el('output').textContent='';
+ clearResults();
+ if(arguments.length<3)clearPicker();
+ el('#reset').hidden=false;
+ el('output').textContent='جارٍ الفحص…';
  try{
  if((typeof source==='string'?new Blob([source]):source).size>2097152)throw Error('اختر ملفًا أصغر من ٢ ميغابايت.');
  let data;
  if(source instanceof File && /\.xlsx$/i.test(source.name)){
-   const sheet=await firstSheet(source);
+   const sheet=await readSheet(source,index,names=>{
+     if(id!==version)return;
+     const select=el('#sheet');
+     select.replaceChildren(...names.map((name,i)=>new Option(name,String(i))));
+     select.value=String(index);
+     select.onchange=()=>run(source,source.name,Number(select.value));
+     el('#picker').hidden=names.length<2;
+   });
    label+=' · '+sheet.name;
    data=sheet.rows;
  }else{
@@ -127,6 +163,7 @@ async function run(source,label){
    data=parse(text);
  }
  if(id!==version)return;
+ el('output').textContent='';
  const r=analyze(data);
  el('h2').textContent=label;
  const counts=[r.total,r.missing.reduce((a,b)=>a+b,0),r.duplicates];

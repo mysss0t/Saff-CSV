@@ -1,5 +1,5 @@
 // Read standard UTF-8 OOXML workbooks locally. Only inflate the required parts.
-async function firstSheet(file) {
+async function readSheet(file, index, onSheets) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const view = new DataView(bytes.buffer);
   const u16 = i => view.getUint16(i, true);
@@ -47,12 +47,18 @@ async function firstSheet(file) {
   }
   const tags = (node,name) => Array.from(node.getElementsByTagNameNS('*',name));
   const book = await xml('xl/workbook.xml');
-  const sheet = tags(book,'sheet')[0];
-  if (!sheet) invalid();
-  const id = Array.from(sheet.attributes).find(a=>a.localName==='id')?.value;
-  const rels = await xml('xl/_rels/workbook.xml.rels');
-  const link = tags(rels,'Relationship').find(r=>r.getAttribute('Id')===id);
-  if (!link || !link.getAttribute('Type')?.endsWith('/worksheet')) invalid();
+  const links = tags(await xml('xl/_rels/workbook.xml.rels'),'Relationship');
+  const sheets = [];
+  for (const sheet of tags(book,'sheet')) {
+    if ((sheet.getAttribute('state') || 'visible') !== 'visible') continue;
+    const id = Array.from(sheet.attributes).find(a=>a.localName==='id')?.value;
+    const link = links.find(r=>r.getAttribute('Id')===id);
+    if (link?.getAttribute('Type')?.endsWith('/worksheet'))
+      sheets.push({name:sheet.getAttribute('name'),link});
+  }
+  if (!sheets[index]) throw Error('لا توجد ورقة بيانات ظاهرة.');
+  onSheets(sheets.map(s=>s.name));
+  const {name,link} = sheets[index];
   const target = link.getAttribute('Target');
   const doc = await xml(target.startsWith('/')?target.slice(1):'xl/'+target);
   const string = node => tags(node,'t').map(t=>t.textContent).join('');
@@ -84,5 +90,5 @@ async function firstSheet(file) {
     rows.push(values);
   }
   if (rows.length<2) throw Error('أضف عناوين وبيانات في أول ورقة.');
-  return {name:sheet.getAttribute('name'), rows:rows.map(row=>Array.from({length:width},(_,i)=>row[i]??''))};
+  return {name, rows:rows.map(row=>Array.from({length:width},(_,i)=>row[i]??''))};
 }

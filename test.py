@@ -30,9 +30,11 @@ with sync_playwright() as api:
             sheet.write_row(0,0,['مدينة','عدد'])
             for i in (1,2):
                 sheet.write(i,0,value)
-            book.add_worksheet('تجاهل')
+            book.add_worksheet('مخفية').hide()
+            other = book.add_worksheet('المخزون')
+            other.write_column(0,0,['العدد',4,5,6])
         p.set_input_files('#file',dict(name='test.xlsx',mimeType='application/octet-stream',buffer=buffer.getvalue()))
-        p.wait_for_function("!document.querySelector('#report').hidden || document.querySelector('output').textContent.length>0")
+        p.wait_for_function("!document.querySelector('#report').hidden || document.querySelector('output').textContent.includes('صيغ')")
         if value.startswith('='):
             assert 'صيغ' in p.inner_text('output')
             continue
@@ -43,5 +45,13 @@ with sync_playwright() as api:
         with open(report.value.path(), encoding='utf-8-sig') as f:
             issues=list(csv.reader(f))
             assert len(issues)==4 and issues[-1]==['3','صف مكرر','يطابق السجل 2']
+    assert p.locator('#sheet option').all_text_contents()==['المبيعات','المخزون']
+    p.select_option('#sheet','1')
+    p.wait_for_selector('h2:text("المخزون")',timeout=4000)
+    assert p.locator('b').all_text_contents()==['3','0','0']
+    assert p.is_disabled('#issues')
+    p.click('#reset')
+    assert p.is_hidden('#report') and p.is_hidden('#picker')
+    assert p.input_value('textarea')=='' and not p.locator('tbody tr').count()
     browser.close()
     print('Passed')
