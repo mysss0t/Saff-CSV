@@ -2,31 +2,62 @@
 <html lang="ar" dir="rtl">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>صَفّ | فحص ملفات CSV</title>
+<title>صَفّ | فحص CSV وExcel</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f4f7f6;color:#123b39;font:16px/1.7 Tahoma,Arial,sans-serif}main{max-width:840px;margin:auto;padding:24px 16px}header,nav{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header{margin-bottom:32px}strong{font-size:25px}small{color:#476662}section{border-radius:20px;background:white;padding:clamp(16px,4vw,32px);margin:15px 0;border:1px solid #dae6e2}section:first-of-type{background:#103e3c;color:white}h1,h2,p{margin:0 0 12px}h1{font-size:clamp(25px,5vw,36px)}h2{font-size:20px}p{color:#c8e2dd}button{border:0;background:#a0efc4;color:#103e3c;font:inherit;font-weight:bold;border-radius:10px;padding:10px 16px;cursor:pointer}button+button{background:transparent;color:white;border:1px solid #749995}nav{justify-content:start;margin:20px 0}textarea{width:100%;border:0;border-radius:10px;padding:12px;font-size:16px;margin:10px 0}summary{cursor:pointer}article{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:16px 0}div{background:#edf6f2;padding:10px;text-align:center;border-radius:12px;font-size:14px}b{display:block;font-size:26px}table{width:100%;border-collapse:collapse;text-align:right}td,th{padding:9px 4px;border-bottom:1px solid #dde8e4;overflow-wrap:anywhere}output{color:#a63019}#save{margin-top:20px}button:disabled{opacity:.5}footer{text-align:center}
+
+body{background:#f1f5f7;color:#152f46}
+section:first-of-type{background:linear-gradient(120deg,#105756,#102d47)}
+section{box-shadow:0 8px 26px #13344508}
+header small:before{content:"● ";color:#128363}
+.hint{font-size:14px}
+h2{overflow-wrap:anywhere}
+article div{padding:12px 2px;background:#eef5fa}
+article div:nth-child(2){background:#fff4de;color:#814408}
+article div:last-child{background:#f2efff;color:#504494}
+#issues{background:#163d56;color:white}
+#save{margin:0}
+#report nav{margin-bottom:0}
+button:focus-visible,summary:focus-visible{outline:3px solid #e3ac34}
+meter{display:block;width:100%;max-width:160px;accent-color:#b96b00}
+#preview{background:transparent;padding:0;overflow:auto;text-align:right}
+#preview td{max-width:220px}
+h3{margin-bottom:6px}
+@media(max-width:480px){button{width:100%}main{padding:16px 12px}header{margin-bottom:18px}}
+select{font:inherit;padding:8px;border:1px solid #b5cecb;border-radius:8px;max-width:100%;width:100%;color:#153f42;background:white}
+#picker{margin:16px 0}
+#reset{color:#285052;background:#e0eceb}
+h2{unicode-bidi:plaintext}
 </style>
 <main>
 <header><strong>▦ صَفّ</strong><small>معالجة محلية على جهازك</small></header>
 <section>
 <h1>افحص بياناتك قبل التحليل</h1>
 <p>اكتشف الخانات الفارغة والصفوف المكررة، ثم نزّل نسخة بلا تكرار.</p>
-<input hidden type="file" accept=".csv,.tsv,.txt,text/csv" id="file">
-<nav><button id="choose">اختر ملف CSV</button><button id="demo">جرّب مثالًا</button></nav>
+<input hidden type="file" accept=".csv,.tsv,.txt,.xlsx,text/csv" id="file">
+<nav><button id="choose">اختر CSV أو Excel</button><button id="demo">جرّب مثالًا</button></nav><p class="hint">Excel (.xlsx) · اختر ورقة بعد فتح الملف · تُقرأ القيم الخام دون تنسيق التواريخ والأرقام</p>
 <details><summary>أو الصق البيانات هنا</summary>
 <textarea rows="5" dir="auto" aria-label="بيانات CSV" placeholder="المدينة,العدد"></textarea>
 <button id="paste">افحص النص</button></details>
 </section>
+<aside id="picker" hidden><label for="sheet">ورقة العمل</label><select id="sheet"></select></aside>
 <output role="alert"></output>
 <section id="report" hidden aria-live="polite">
 <h2></h2>
 <article><div><b></b>صفوف البيانات</div><div><b></b>خانات فارغة</div><div><b></b>صفوف مكررة</div></article>
 <table><thead><tr><th>العمود</th><th>الفارغ</th><th>نسبته</th></tr></thead><tbody></tbody></table>
 <p style="color:#476662;margin-top:16px" id="info"></p>
-<button id="save">تنزيل نسخة بلا تكرار</button>
+<div id="preview" hidden>
+<h3>مواضع المشكلات</h3>
+<small>أول 10 مشكلات · يبدأ ترقيم السجلات من العناوين ويستثني الأسطر الخالية.</small>
+<table><thead><tr><th>السجل</th><th>المشكلة</th><th>التفاصيل</th></tr></thead><tbody id="errors"></tbody></table>
+</div>
+<nav><button id="save">تنزيل نسخة بلا تكرار CSV</button><button id="issues">تنزيل تقرير المشكلات CSV</button></nav>
 </section>
+<button id="reset" hidden>مسح البيانات والبدء من جديد</button>
 <footer><small>UTF-8 · حتى ٢ ميغابايت · الصف الأول لأسماء الأعمدة</small></footer>
 </main>
+<script src="excel.js"></script>
 <script>
 'use strict';
 const el=s=>document.querySelector(s);
@@ -61,11 +92,23 @@ function parse(text){
 }
 function analyze([headers,...rows]){
  const unique=new Map(), missing=headers.map(()=>0);
- for(const row of rows){
-  row.forEach((v,i)=>{if(!v.trim())missing[i]++});
-  unique.set(JSON.stringify(row),row);
- }
- return {headers,missing,total:rows.length,duplicates:rows.length-unique.size,clean:[headers,...unique.values()]};
+ const issues=[], clean=[headers];
+ rows.forEach((row,index)=>{
+   const record=String(index+2);
+   row.forEach((value,i)=>{
+     if(!value.trim()){
+       missing[i]++;
+       issues.push([record,'خانة فارغة','العمود '+(i+1)+' · '+headers[i].slice(0,80)]);
+     }
+   });
+   const key=JSON.stringify(row);
+   if(unique.has(key)) issues.push([record,'صف مكرر','يطابق السجل '+unique.get(key)]);
+   else {
+     unique.set(key,record);
+     clean.push(row);
+   }
+ });
+ return {headers,missing,total:rows.length,duplicates:rows.length-unique.size,clean,issues};
 }
 function csv(rows){
  return '\uFEFF'+rows.map(row=>row.map(v=>{
@@ -74,15 +117,54 @@ function csv(rows){
  }).join(',')).join('\r\n');
 }
 let version=0;
-async function run(source,label){
+function clearResults(){
+ el('#report').hidden=true;
+ el('output').textContent='';
+ el('#save').onclick=el('#issues').onclick=null;
+ for(const node of document.querySelectorAll('tbody,h2,b,#info'))node.replaceChildren();
+}
+function clearPicker(){
+ el('#sheet').onchange=null;
+ el('#sheet').replaceChildren();
+ el('#picker').hidden=true;
+}
+el('#reset').onclick=()=>{
+ version++;
+ clearResults();
+ clearPicker();
+ el('textarea').value='';
+ el('details').open=false;
+ el('#reset').hidden=true;
+ el('#choose').focus();
+};
+async function run(source,label,index=0){
  const id=++version;
- el('#report').hidden=true;el('output').textContent='';
+ clearResults();
+ if(arguments.length<3)clearPicker();
+ el('#reset').hidden=false;
+ el('output').textContent='جارٍ الفحص…';
  try{
  if((typeof source==='string'?new Blob([source]):source).size>2097152)throw Error('اختر ملفًا أصغر من ٢ ميغابايت.');
- const text=typeof source==='string'?source:await source.text();
+ let data;
+ if(source instanceof File && /\.xlsx$/i.test(source.name)){
+   const sheet=await readSheet(source,index,names=>{
+     if(id!==version)return;
+     const select=el('#sheet');
+     select.replaceChildren(...names.map((name,i)=>new Option(name,String(i))));
+     select.value=String(index);
+     select.onchange=()=>run(source,source.name,Number(select.value));
+     el('#picker').hidden=names.length<2;
+   });
+   label+=' · '+sheet.name;
+   data=sheet.rows;
+ }else{
+   const text=typeof source==='string'?source:await source.text();
+   if(text.includes('\uFFFD')||text.includes('\0'))throw Error('احفظ الملف بصيغة CSV UTF-8.');
+   data=parse(text);
+ }
  if(id!==version)return;
- if(text.includes('\uFFFD')||text.includes('\0'))throw Error('احفظ الملف بصيغة CSV UTF-8.');
- const r=analyze(parse(text));
+ el('output').textContent='';
+ const r=analyze(data);
  el('h2').textContent=label;
  const counts=[r.total,r.missing.reduce((a,b)=>a+b,0),r.duplicates];
  document.querySelectorAll('b').forEach((b,i)=>b.textContent=counts[i]);
@@ -90,13 +172,26 @@ async function run(source,label){
  r.headers.forEach((h,i)=>{
  const tr=el('tbody').insertRow();
  for(const val of [h||'عمود '+(i+1),r.missing[i],(100*r.missing[i]/r.total).toFixed(1)+'%'])tr.insertCell().textContent=val;
+ const bar=document.createElement('meter');
+ bar.value=r.missing[i]/r.total;
+ bar.setAttribute('aria-label','نسبة الفراغ');
+ tr.lastChild.append(bar);
  });
+ el('#preview').hidden=!r.issues.length;
+ el('#errors').replaceChildren();
+ for(const issue of r.issues.slice(0,10)){
+   const tr=el('#errors').insertRow();
+   for(const value of issue)tr.insertCell().textContent=value;
+ }
  el('#info').textContent='بعد حذف التكرار يبقى '+(r.total-r.duplicates)+' صفًا. نحتفظ بأول نسخة من كل صف مطابق ونترك الخانات الفارغة كما هي. نضيف علامة اقتباس مفردة قبل النصوص التي تشبه الصيغ.';
- el('#save').onclick=()=>{
+ function download(rows,name){
  const a=document.createElement('a');
- a.href=URL.createObjectURL(new Blob([csv(r.clean)],{type:'text/csv;charset=utf-8'}));
- a.download='clean.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+ a.href=URL.createObjectURL(new Blob([csv(rows)],{type:'text/csv;charset=utf-8'}));
+ a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
  };
+ el('#save').onclick=()=>download(r.clean,'clean.csv');
+ el('#issues').disabled=!r.issues.length;
+ el('#issues').onclick=()=>download([['السجل','المشكلة','التفاصيل'],...r.issues],'issues.csv');
  el('#report').hidden=false;
  }catch(e){if(id===version)el('output').textContent=e.message}
 }
