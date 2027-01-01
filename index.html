@@ -28,6 +28,25 @@ select{font:inherit;padding:8px;border:1px solid #b5cecb;border-radius:8px;max-w
 #picker{margin:16px 0}
 #reset{color:#285052;background:#e0eceb}
 h2{unicode-bidi:plaintext}
+
+#quality{display:grid;grid-template-columns:1fr 1fr;gap:18px;background:#103e3c;color:white;text-align:right;padding:18px}
+#quality span{font-size:24px;display:block;font-weight:bold}
+#quality progress{display:block;width:100%;accent-color:#64dbaa;margin-top:8px}
+fieldset{border:1px solid #bdd7d2;border-radius:12px;margin:18px 0 0;min-width:0}
+fieldset label{display:block;padding:5px;cursor:pointer}
+input[type=checkbox]{accent-color:#135a50;width:18px;height:18px;vertical-align:middle}
+#info{color:#174c43;background:#eef8f5;padding:12px;border-radius:8px}
+#print{color:#164643;border-color:#abc5c0}
+@media print {
+ body{background:white;color:black;font-size:11pt}
+ main{max-width:none;padding:0}
+ section:first-of-type,nav,#reset,footer,#picker,fieldset,output{display:none!important}
+ #report{border:0;padding:0;box-shadow:none}
+ #quality{color:black;background:white;border:1px solid #aaa}
+ #preview{overflow:visible}
+ article,tr,#quality{break-inside:avoid}
+ h3{break-after:avoid}
+}
 </style>
 <main>
 <header><strong>▦ صَفّ</strong><small>معالجة محلية على جهازك</small></header>
@@ -45,14 +64,26 @@ h2{unicode-bidi:plaintext}
 <section id="report" hidden aria-live="polite">
 <h2></h2>
 <article><div><b></b>صفوف البيانات</div><div><b></b>خانات فارغة</div><div><b></b>صفوف مكررة</div></article>
+<div id="quality">
+<label>اكتمال الخانات<span id="full"></span><progress max="100"></progress></label>
+<label>نسبة الصفوف المميزة<span id="distinct"></span><progress max="100"></progress></label>
+</div>
+<h3>الخانات الفارغة حسب العمود</h3>
 <table><thead><tr><th>العمود</th><th>الفارغ</th><th>نسبته</th></tr></thead><tbody></tbody></table>
-<p style="color:#476662;margin-top:16px" id="info"></p>
+
 <div id="preview" hidden>
 <h3>مواضع المشكلات</h3>
 <small>أول 10 مشكلات · يبدأ ترقيم السجلات من العناوين ويستثني الأسطر الخالية.</small>
 <table><thead><tr><th>السجل</th><th>المشكلة</th><th>التفاصيل</th></tr></thead><tbody id="errors"></tbody></table>
 </div>
-<nav><button id="save">تنزيل نسخة بلا تكرار CSV</button><button id="issues">تنزيل تقرير المشكلات CSV</button></nav>
+<fieldset id="options"><legend>تنظيف نسخة من البيانات</legend>
+<label><input id="trim" type="checkbox"> إزالة المسافات من أطراف القيم</label>
+<label><input id="drop" type="checkbox"> حذف كل صف فيه خانة فارغة</label>
+<label><input id="dedup" type="checkbox" checked> إزالة التكرار بعد التنظيف والاحتفاظ بأول نسخة</label>
+</fieldset>
+<p id="info"></p>
+<small>المؤشرات والتقرير يصفان الأصل. تُضاف علامة اقتباس مفردة قبل النصوص الشبيهة بالصيغ عند التصدير.</small>
+<nav><button id="save">تنزيل النسخة المنقحة CSV</button><button id="issues">تنزيل تقرير المشكلات CSV</button><button id="print">طباعة / حفظ PDF</button></nav>
 </section>
 <button id="reset" hidden>مسح البيانات والبدء من جديد</button>
 <footer><small>UTF-8 · حتى ٢ ميغابايت · الصف الأول لأسماء الأعمدة</small></footer>
@@ -116,11 +147,31 @@ function csv(rows){
  return '"'+v.replaceAll('"','""')+'"';
  }).join(',')).join('\r\n');
 }
+function prepare([head,...rows],{trim,drop,dedup}){
+ const result=[head],seen=new Set();
+ let incomplete=0,repeated=0,changed=0;
+ for(const row of rows){
+   const values=trim?row.map(v=>v.trim()):row;
+   if(drop && values.some(v=>!v.trim())){incomplete++;continue}
+   if(dedup){
+     const key=JSON.stringify(values);
+     if(seen.has(key)){repeated++;continue}
+     seen.add(key);
+   }
+   if(trim)values.forEach((v,i)=>{if(v!==row[i])changed++});
+   result.push(values);
+ }
+ return {result,incomplete,repeated,changed};
+}
 let version=0;
+el('#print').onclick=()=>window.print();
 function clearResults(){
  el('#report').hidden=true;
  el('output').textContent='';
- el('#save').onclick=el('#issues').onclick=null;
+ el('#save').onclick=el('#issues').onclick=el('#options').onchange=null;
+ for(const box of document.querySelectorAll('#options input'))box.checked=box.defaultChecked;
+ for(const node of document.querySelectorAll('#quality span'))node.textContent='';
+ for(const bar of document.querySelectorAll('progress'))bar.value=0;
  for(const node of document.querySelectorAll('tbody,h2,b,#info'))node.replaceChildren();
 }
 function clearPicker(){
@@ -183,13 +234,28 @@ async function run(source,label,index=0){
    const tr=el('#errors').insertRow();
    for(const value of issue)tr.insertCell().textContent=value;
  }
- el('#info').textContent='بعد حذف التكرار يبقى '+(r.total-r.duplicates)+' صفًا. نحتفظ بأول نسخة من كل صف مطابق ونترك الخانات الفارغة كما هي. نضيف علامة اقتباس مفردة قبل النصوص التي تشبه الصيغ.';
+ const rates=[1-counts[1]/(r.total*r.headers.length),1-r.duplicates/r.total];
+ document.querySelectorAll('#quality label').forEach((label,i)=>{
+   label.querySelector('span').textContent=(rates[i]*100).toFixed(1)+'%';
+   label.querySelector('progress').value=rates[i]*100;
+ });
+ function refresh(){
+   const {result,incomplete,repeated,changed}=prepare(data,{
+     trim:el('#trim').checked,drop:el('#drop').checked,dedup:el('#dedup').checked
+   });
+   el('#info').textContent='الصفوف بعد التنظيف: '+(result.length-1)+' من '+r.total+
+     ' · المحذوف بسبب النقص: '+incomplete+' · المحذوف للتكرار: '+repeated+' · القيم المعدلة في النسخة: '+changed;
+   el('#save').disabled=result.length===1;
+   el('#save').onclick=()=>download(result,'clean.csv');
+ }
+ el('#options').onchange=refresh;
+ refresh();
  function download(rows,name){
  const a=document.createElement('a');
  a.href=URL.createObjectURL(new Blob([csv(rows)],{type:'text/csv;charset=utf-8'}));
  a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
  };
- el('#save').onclick=()=>download(r.clean,'clean.csv');
+
  el('#issues').disabled=!r.issues.length;
  el('#issues').onclick=()=>download([['السجل','المشكلة','التفاصيل'],...r.issues],'issues.csv');
  el('#report').hidden=false;
